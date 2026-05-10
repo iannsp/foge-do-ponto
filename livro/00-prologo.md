@@ -2,6 +2,20 @@
 
 > "Pequeno é a única forma honesta de aprender uma coisa nova. Tudo o que se ensina grande já foi pequeno antes."
 
+---
+
+## Aviso sobre o uso de IA
+
+> Este livro foi co-construído com **Claude (Anthropic)** — modelo **Claude Opus 4.7 (1M context)**, identificador `claude-opus-4-7[1m]`, em maio de 2026.
+>
+> O autor humano dirigiu todas as decisões de produto, design, balanceamento e estrutura. A IA escreveu prosa e código sob direção, rascunhou o livro, automatizou tarefas repetitivas (organização de tags git, geração de PDF, soluções por capítulo) e ajudou na revisão de coerência. Cada commit do repositório está co-assinado com `Co-Authored-By: Claude Opus 4.7 (1M context)`.
+>
+> O processo de construção — incluindo as iterações, os erros e o aprendizado que vem das duas coisas — foi conduzido por um humano usando IA como ferramenta, não como substituto de julgamento. Os feedbacks reais que apareceram durante o desenvolvimento ("os comandos WASD estão lentos", "tá fácil") estão documentados nos capítulos 7 e 12 como decisões do processo, não construções narrativas.
+>
+> IA tem limitações conhecidas: pode produzir afirmações imprecisas, código com bugs sutis, ou explicações superficiais quando o assunto é complexo. Os trechos técnicos foram revisados, e o jogo foi de fato jogado e testado durante o desenvolvimento. Ainda assim: **trate este livro como obra co-autoral**, e quando algo parecer estranho, **confirme com fontes adicionais**.
+
+---
+
 ## Por que esse jogo
 
 Esse livro é sobre construir um jogo de terminal em bash. Um quadrado fugindo de um ponto, dentro de um retângulo, durante 60 segundos. Visualmente, é a coisa mais modesta que dá pra chamar de jogo. Em código, são 200 linhas. Em conceitos, é um curso.
