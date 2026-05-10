@@ -1,27 +1,35 @@
 #!/usr/bin/env bash
-# Foge-do-Ponto: jogo de terminal.
-# Jogador (#) foge do perseguidor (o) por 60 segundos numa arena 40x20.
+# Foge-do-Ponto: jogo de terminal com ilhas.
+# Jogador (#) foge do perseguidor (o), que usa BFS para contornar ilhas (@).
 
 set -u
 
 W=40
 H=20
-TICK=0.05
-ENEMY_COOLDOWN=2   # inimigo move a cada N ticks
+TICK=0.03
+ENEMY_COOLDOWN=4
 DURATION=60
+N_ISLANDS_MIN=4
+N_ISLANDS_MAX=6
 
 px=5; py=10
 ex=35; ey=10
+declare -a BLOCK
 start_secs=0
 last_dir=""
 result=""
 STTY_BACKUP=""
 tick_count=0
+bfs_dx=0
+bfs_dy=0
+SLEEP_FIFO=""
 
 cleanup() {
     [[ -n "$STTY_BACKUP" ]] && stty "$STTY_BACKUP" 2>/dev/null
     printf '\033[?25h\033[0m'
     printf '\033[%d;1H' $((H+5))
+    exec 7>&- 2>/dev/null
+    [[ -n "$SLEEP_FIFO" && -e "$SLEEP_FIFO" ]] && rm -f "$SLEEP_FIFO"
     [[ -n "$result" ]] && echo "$result"
 }
 
@@ -32,8 +40,160 @@ trap 'result="Interrompido."; exit 130' INT TERM
 stty -echo -icanon
 printf '\033[?25l\033[2J\033[H'
 
-# goto row col (0-indexed, mesma convenção do tput cup original)
 goto() { printf '\033[%d;%dH' $(($1+1)) $(($2+1)); }
+put_cell() { printf '\033[%d;%dH%s' $(($2 + 2)) $(($1 + 2)) "$3"; }
+is_block() { local i=$(($2 * W + $1)); [[ -n "${BLOCK[$i]+x}" ]]; }
+
+place_islands() {
+    BLOCK=()
+    local target=$((N_ISLANDS_MIN + RANDOM % (N_ISLANDS_MAX - N_ISLANDS_MIN + 1)))
+    local placed=0 attempts=0
+    while (( placed < target && attempts < 300 )); do
+        attempts=$((attempts+1))
+        local shape=$((RANDOM % 4))
+        local sw sh
+        case $shape in
+            0) sw=1; sh=1;;
+            1) sw=2; sh=1;;
+            2) sw=1; sh=2;;
+            3) sw=2; sh=2;;
+        esac
+        local ox=$((1 + RANDOM % (W - sw - 1)))
+        local oy=$((1 + RANDOM % (H - sh - 1)))
+
+        local conflict=0
+        local dx dy
+        for ((dy=-1; dy<=sh; dy++)); do
+            for ((dx=-1; dx<=sw; dx++)); do
+                local cx=$((ox+dx)) cy=$((oy+dy))
+                (( cx < 0 || cx >= W || cy < 0 || cy >= H )) && continue
+                if (( (cx == px && cy == py) || (cx == ex && cy == ey) )); then
+                    conflict=1; break 2
+                fi
+                local i=$((cy * W + cx))
+                if [[ -n "${BLOCK[$i]+x}" ]]; then
+                    conflict=1; break 2
+                fi
+            done
+        done
+
+        if (( conflict == 0 )); then
+            for ((dy=0; dy<sh; dy++)); do
+                for ((dx=0; dx<sw; dx++)); do
+                    local i=$(((oy+dy) * W + (ox+dx)))
+                    BLOCK[$i]=1
+                done
+            done
+            placed=$((placed+1))
+        fi
+    done
+}
+
+reachable() {
+    local sx=$1 sy=$2 tx=$3 ty=$4
+    local sidx=$((sy * W + sx))
+    local tidx=$((ty * W + tx))
+    local -a visited=()
+    local -a queue=($sidx)
+    visited[$sidx]=1
+    local head=0
+    while (( head < ${#queue[@]} )); do
+        local cidx=${queue[$head]}
+        head=$((head+1))
+        (( cidx == tidx )) && return 0
+        local cx=$((cidx % W)) cy=$((cidx / W))
+        local nidx
+        if (( cy > 0 )); then
+            nidx=$((cidx - W))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; queue+=($nidx)
+            fi
+        fi
+        if (( cy < H-1 )); then
+            nidx=$((cidx + W))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; queue+=($nidx)
+            fi
+        fi
+        if (( cx > 0 )); then
+            nidx=$((cidx - 1))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; queue+=($nidx)
+            fi
+        fi
+        if (( cx < W-1 )); then
+            nidx=$((cidx + 1))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; queue+=($nidx)
+            fi
+        fi
+    done
+    return 1
+}
+
+gen_arena() {
+    local tries=0
+    while (( tries < 20 )); do
+        place_islands
+        if reachable $ex $ey $px $py; then return 0; fi
+        tries=$((tries+1))
+    done
+    BLOCK=()
+}
+
+bfs_next_step() {
+    local sx=$1 sy=$2 tx=$3 ty=$4
+    local sidx=$((sy * W + sx))
+    local tidx=$((ty * W + tx))
+    local -a visited=()
+    local -a parent=()
+    local -a queue=($sidx)
+    visited[$sidx]=1
+    local head=0 found=0
+    while (( head < ${#queue[@]} )); do
+        local cidx=${queue[$head]}
+        head=$((head+1))
+        if (( cidx == tidx )); then
+            found=1; break
+        fi
+        local cx=$((cidx % W)) cy=$((cidx / W))
+        local nidx
+        if (( cy > 0 )); then
+            nidx=$((cidx - W))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; parent[$nidx]=$cidx; queue+=($nidx)
+            fi
+        fi
+        if (( cy < H-1 )); then
+            nidx=$((cidx + W))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; parent[$nidx]=$cidx; queue+=($nidx)
+            fi
+        fi
+        if (( cx > 0 )); then
+            nidx=$((cidx - 1))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; parent[$nidx]=$cidx; queue+=($nidx)
+            fi
+        fi
+        if (( cx < W-1 )); then
+            nidx=$((cidx + 1))
+            if [[ -z "${visited[$nidx]+x}" && -z "${BLOCK[$nidx]+x}" ]]; then
+                visited[$nidx]=1; parent[$nidx]=$cidx; queue+=($nidx)
+            fi
+        fi
+    done
+    if (( found == 0 )); then
+        bfs_dx=0; bfs_dy=0; return
+    fi
+    local cur=$tidx prev=$tidx
+    while (( cur != sidx )); do
+        prev=$cur
+        cur=${parent[$cur]}
+    done
+    bfs_dx=$(((prev % W) - sx))
+    bfs_dy=$(((prev / W) - sy))
+}
 
 draw_arena() {
     local i r border
@@ -48,8 +208,15 @@ draw_arena() {
     goto $((H+1)) 0; printf '%s' "$border"
 }
 
-# put_cell x y char  (x,y são coordenadas internas da arena, 0-indexed)
-put_cell() { printf '\033[%d;%dH%s' $(($2 + 2)) $(($1 + 2)) "$3"; }
+draw_islands() {
+    local x y i
+    for ((y=0;y<H;y++)); do
+        for ((x=0;x<W;x++)); do
+            i=$((y * W + x))
+            [[ -n "${BLOCK[$i]+x}" ]] && put_cell $x $y '@'
+        done
+    done
+}
 
 read_input() {
     local k
@@ -75,32 +242,19 @@ move_player() {
         R) nx=$((px+1));;
         *) return;;
     esac
-    if (( nx >= 0 && nx < W && ny >= 0 && ny < H )); then
-        put_cell $px $py ' '
-        px=$nx; py=$ny
-    fi
+    (( nx < 0 || nx >= W || ny < 0 || ny >= H )) && return
+    is_block $nx $ny && return
+    put_cell $px $py ' '
+    px=$nx; py=$ny
 }
 
 move_enemy() {
-    local dx=$((px - ex))
-    local dy=$((py - ey))
-    local adx=${dx#-}
-    local ady=${dy#-}
-    local sx=0 sy=0
-    (( dx > 0 )) && sx=1
-    (( dx < 0 )) && sx=-1
-    (( dy > 0 )) && sy=1
-    (( dy < 0 )) && sy=-1
-    local nx=$ex ny=$ey
-    if (( adx >= ady )); then
-        nx=$((ex + sx))
-    else
-        ny=$((ey + sy))
-    fi
-    if (( nx >= 0 && nx < W && ny >= 0 && ny < H )); then
-        put_cell $ex $ey ' '
-        ex=$nx; ey=$ny
-    fi
+    bfs_next_step $ex $ey $px $py
+    (( bfs_dx == 0 && bfs_dy == 0 )) && return
+    local nx=$((ex + bfs_dx))
+    local ny=$((ey + bfs_dy))
+    put_cell $ex $ey ' '
+    ex=$nx; ey=$ny
 }
 
 render_hud() {
@@ -118,7 +272,9 @@ end_lose() {
     exit 0
 }
 
+gen_arena
 draw_arena
+draw_islands
 put_cell $px $py '#'
 put_cell $ex $ey 'o'
 goto $((H+3)) 0
@@ -128,6 +284,11 @@ read -rsn1 _
 stty min 0 time 0
 goto $((H+3)) 0
 printf '                                               '
+
+SLEEP_FIFO=$(mktemp -u "${TMPDIR:-/tmp}/foge.XXXXXX")
+mkfifo "$SLEEP_FIFO"
+exec 7<> "$SLEEP_FIFO"
+
 start_secs=$SECONDS
 
 while true; do
@@ -151,5 +312,5 @@ while true; do
     fi
 
     tick_count=$((tick_count + 1))
-    sleep $TICK
+    read -t $TICK -u 7 _ 2>/dev/null || true
 done
