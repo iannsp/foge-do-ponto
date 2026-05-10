@@ -9,8 +9,8 @@ H=20
 TICK=0.03
 ENEMY_COOLDOWN=4
 DURATION=60
-N_ISLANDS_MIN=4
-N_ISLANDS_MAX=6
+N_ISLANDS_MIN=3
+N_ISLANDS_MAX=4
 
 px=5; py=10
 ex=35; ey=10
@@ -48,15 +48,16 @@ place_islands() {
     BLOCK=()
     local target=$((N_ISLANDS_MIN + RANDOM % (N_ISLANDS_MAX - N_ISLANDS_MIN + 1)))
     local placed=0 attempts=0
-    while (( placed < target && attempts < 300 )); do
+    while (( placed < target && attempts < 500 )); do
         attempts=$((attempts+1))
-        local shape=$((RANDOM % 4))
+        local shape=$((RANDOM % 5))
         local sw sh
         case $shape in
-            0) sw=1; sh=1;;
-            1) sw=2; sh=1;;
-            2) sw=1; sh=2;;
-            3) sw=2; sh=2;;
+            0) sw=6; sh=4;;
+            1) sw=4; sh=6;;
+            2) sw=6; sh=6;;
+            3) sw=8; sh=4;;
+            4) sw=4; sh=8;;
         esac
         local ox=$((1 + RANDOM % (W - sw - 1)))
         local oy=$((1 + RANDOM % (H - sh - 1)))
