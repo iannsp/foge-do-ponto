@@ -18,6 +18,7 @@ declare -a BLOCK
 start_secs=0
 last_dir=""
 result=""
+last_beep_sec=-1
 STTY_BACKUP=""
 tick_count=0
 bfs_dx=0
@@ -261,14 +262,43 @@ render_hud() {
     local elapsed=$(( SECONDS - start_secs ))
     local remaining=$(( DURATION - elapsed ))
     (( remaining < 0 )) && remaining=0
+    local color='\033[0m'
+    (( remaining <= 10 )) && color='\033[33m'
+    (( remaining <= 5 )) && color='\033[31m'
     goto $((H+2)) 0
-    printf 'Tempo: %2ds  |  WASD: mover  |  Q: sair          ' "$remaining"
+    printf '%bTempo: %2ds\033[0m  |  WASD: mover  |  Q: sair          ' "$color" "$remaining"
+}
+
+beep_if_milestone() {
+    local elapsed=$(( SECONDS - start_secs ))
+    local remaining=$(( DURATION - elapsed ))
+    if (( remaining == 5 || remaining == 0 )) && (( remaining != last_beep_sec )); then
+        printf '\a'
+        last_beep_sec=$remaining
+    fi
+}
+
+enemy_glyph() {
+    local dx=$((px - ex)) dy=$((py - ey))
+    local adx=${dx#-} ady=${dy#-}
+    if (( adx + ady <= 2 )); then
+        printf 'O'
+    else
+        printf 'o'
+    fi
 }
 
 end_lose() {
+    local i
+    for ((i=0; i<3; i++)); do
+        put_cell $px $py 'X'
+        sleep 0.08
+        put_cell $px $py ' '
+        sleep 0.08
+    done
     put_cell $px $py 'X'
     result="Voce foi pego em $(( SECONDS - start_secs ))s. Tente de novo!"
-    sleep 0.4
+    sleep 0.3
     exit 0
 }
 
@@ -302,8 +332,9 @@ while true; do
     fi
 
     put_cell $px $py '#'
-    put_cell $ex $ey 'o'
+    put_cell $ex $ey "$(enemy_glyph)"
     render_hud
+    beep_if_milestone
 
     if (( SECONDS - start_secs >= DURATION )); then
         result="Vitoria! Voce sobreviveu ${DURATION}s."
